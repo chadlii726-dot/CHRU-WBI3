@@ -1,3 +1,4 @@
+
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
@@ -5,11 +6,13 @@ import {
   MapPin,
   Plus,
 } from 'lucide-react';
+
 import { getWilayaByCode } from './data/algeriaLocations';
 import {
   INITIAL_LISTINGS,
   INITIAL_STORES,
 } from './data/marketplaceSeed';
+
 import {
   ActiveTab,
   BarterProposal,
@@ -18,7 +21,9 @@ import {
   ListingType,
   Store,
 } from './types/marketplace';
+
 import { AddListingModal } from './components/AddListingModal';
+import { AuthModal } from './components/AuthModal';
 import { BarterSectionCard } from './components/BarterSectionCard';
 import { BottomNav } from './components/BottomNav';
 import { CategoriesView } from './components/CategoriesView';
@@ -54,9 +59,11 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('home');
   const [selectedCategory, setSelectedCategory] = useState<CategoryId | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
+
   const [selectedWilaya, setSelectedWilaya] = useState<string>(() =>
     readJson<string>(STORAGE_KEYS.wilaya, '16')
   );
+
   const [selectedCommune, setSelectedCommune] = useState<string>(() =>
     readJson<string>(STORAGE_KEYS.commune, '')
   );
@@ -64,16 +71,21 @@ export default function App() {
   const [userListings, setUserListings] = useState<Listing[]>(() =>
     readJson<Listing[]>(STORAGE_KEYS.userListings, [])
   );
+
   const [favorites, setFavorites] = useState<string[]>(() =>
     readJson<string[]>(STORAGE_KEYS.favorites, [])
   );
+
   const [barterProposals, setBarterProposals] = useState<BarterProposal[]>(() =>
     readJson<BarterProposal[]>(STORAGE_KEYS.proposals, [])
   );
 
   const [selectedListing, setSelectedListing] = useState<Listing | null>(null);
   const [selectedStore, setSelectedStore] = useState<Store | null>(null);
+
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+
   const [addModalDefaultType, setAddModalDefaultType] = useState<ListingType>('sale');
   const [toast, setToast] = useState<string | null>(null);
 
@@ -125,6 +137,7 @@ export default function App() {
   const matchesSearch = (item: Listing, q: string) => {
     if (!q) return true;
     const norm = q.trim().toLowerCase();
+
     return (
       item.title.toLowerCase().includes(norm) ||
       item.description.toLowerCase().includes(norm) ||
@@ -147,6 +160,7 @@ export default function App() {
 
   const filteredStores = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+
     return INITIAL_STORES.filter((store) => {
       const matchQ =
         !q ||
@@ -154,17 +168,19 @@ export default function App() {
         store.specialty.toLowerCase().includes(q) ||
         store.wilayaName.toLowerCase().includes(q) ||
         store.commune.toLowerCase().includes(q);
+
       const matchWilaya = !selectedWilaya || store.wilayaCode === selectedWilaya;
       const matchCommune = !selectedCommune || store.commune === selectedCommune;
+
       return matchQ && matchWilaya && matchCommune;
     });
   }, [searchQuery, selectedWilaya, selectedCommune]);
 
-  // Nearby prioritizes selected wilaya & commune (falls back cleanly when empty)
   const nearbyListings = useMemo(() => {
     const saleItems = allListings.filter(
       (item) => item.type === 'sale' && matchesSearch(item, searchQuery)
     );
+
     if (!selectedWilaya) return saleItems.slice(0, 4);
 
     const exactCommune = selectedCommune
@@ -172,10 +188,13 @@ export default function App() {
           (i) => i.wilayaCode === selectedWilaya && i.commune === selectedCommune
         )
       : [];
+
     const sameWilaya = saleItems.filter(
       (i) => i.wilayaCode === selectedWilaya && i.commune !== selectedCommune
     );
+
     const others = saleItems.filter((i) => i.wilayaCode !== selectedWilaya);
+
     return [...exactCommune, ...sameWilaya, ...others].slice(0, 4);
   }, [allListings, searchQuery, selectedWilaya, selectedCommune]);
 
@@ -183,6 +202,7 @@ export default function App() {
     const list = allListings.filter(
       (i) => i.isFeatured && i.type === 'sale' && matchesSearch(i, searchQuery)
     );
+
     return list.slice(0, 6);
   }, [allListings, searchQuery]);
 
@@ -219,14 +239,23 @@ export default function App() {
   const handleToggleFavorite = (id: string) => {
     setFavorites((prev) => {
       const exists = prev.includes(id);
-      showToast(exists ? 'تمت الإزالة من المفضلة' : 'تم حفظ الإعلان في المفضلة');
-      return exists ? prev.filter((fid) => fid !== id) : [id, ...prev];
+
+      showToast(
+        exists
+          ? 'تمت الإزالة من المفضلة'
+          : 'تم حفظ الإعلان في المفضلة'
+      );
+
+      return exists
+        ? prev.filter((fid) => fid !== id)
+        : [id, ...prev];
     });
   };
 
   const handleCreateListing = (listing: Listing) => {
     setUserListings((prev) => [listing, ...prev]);
     setAddModalOpen(false);
+
     if (listing.type === 'barter') {
       setActiveTab('barter');
     } else if (listing.type === 'wanted') {
@@ -234,6 +263,7 @@ export default function App() {
     } else {
       setActiveTab('home');
     }
+
     showToast('تم نشر إعلانك بنجاح');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -253,6 +283,7 @@ export default function App() {
       id: `prop-${Date.now()}`,
       createdAt: new Date().toISOString(),
     };
+
     setBarterProposals((prev) => [newProposal, ...prev]);
     showToast('تم حفظ وإرسال عرض المقايضة بنجاح');
   };
@@ -267,14 +298,18 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const storesToShow = filteredStores.length > 0 ? filteredStores : INITIAL_STORES;
+  const storesToShow = filteredStores.length > 0
+    ? filteredStores
+    : INITIAL_STORES;
 
   return (
     <div className="min-h-screen bg-[#F5F7F9] text-[#111827] pb-[82px]">
+
       <Header
         activeTab={activeTab}
         onSelectTab={handleTabSelect}
         onOpenAdd={() => openAddWithType('sale')}
+        onOpenAuth={() => setAuthModalOpen(true)}
       />
 
       <main>
@@ -293,13 +328,14 @@ export default function App() {
             />
 
             <div className="mx-auto max-w-7xl space-y-12 px-4 py-8 md:space-y-14 md:px-6 md:py-10">
-              {/* 1. قسم المنتجات القريبة */}
+
               <section aria-labelledby="nearby-heading">
                 <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
                   <div>
                     <h2 id="nearby-heading" className="text-xl font-bold text-[#111827] md:text-2xl">
                       المنتجات القريبة
                     </h2>
+
                     <p className="mt-1 flex items-center gap-1.5 text-sm text-[#525B68]">
                       <MapPin className="w-4 h-4 text-[#047857] shrink-0" />
                       <span>
@@ -309,6 +345,7 @@ export default function App() {
                       </span>
                     </p>
                   </div>
+
                   <button
                     type="button"
                     onClick={() => handleTabSelect('categories')}
@@ -333,7 +370,6 @@ export default function App() {
                 </div>
               </section>
 
-              {/* 2. المنتجات المميزة */}
               {featuredListings.length > 0 && (
                 <section aria-labelledby="featured-heading">
                   <div className="mb-5 flex items-end justify-between gap-3">
@@ -361,7 +397,6 @@ export default function App() {
                 </section>
               )}
 
-              {/* 3. أحدث الإعلانات */}
               <section aria-labelledby="latest-heading">
                 <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
                   <div>
@@ -372,6 +407,7 @@ export default function App() {
                       آخر السلع المعروضة للبيع ضمن نطاق البحث المختار
                     </p>
                   </div>
+
                   <button
                     type="button"
                     onClick={() => openAddWithType('sale')}
@@ -387,6 +423,7 @@ export default function App() {
                     <p className="text-sm font-semibold text-[#111827]">
                       لا توجد إعلانات بيع مطابقة لبحثك في هذه المنطقة.
                     </p>
+
                     <button
                       type="button"
                       onClick={handleClearFilters}
@@ -411,19 +448,20 @@ export default function App() {
                 )}
               </section>
 
-              {/* 4. المتاجر والشركات */}
               <section aria-labelledby="stores-heading">
                 <div className="mb-5 flex items-end justify-between gap-3">
                   <div>
                     <h2 id="stores-heading" className="text-xl font-bold text-[#111827] md:text-2xl">
                       المتاجر والشركات
                     </h2>
+
                     <p className="mt-1 text-sm text-[#525B68]">
                       {filteredStores.length > 0 && selectedWilaya
                         ? `متاجر وشركات نشطة في ${activeWilayaName}`
                         : 'محلات ومعارض محلية موثوقة في مختلف الولايات'}
                     </p>
                   </div>
+
                   <button
                     type="button"
                     onClick={() => handleTabSelect('stores')}
@@ -448,7 +486,6 @@ export default function App() {
                 </div>
               </section>
 
-              {/* 5. قسم المقايضة */}
               <section aria-labelledby="barter-heading">
                 <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
                   <div>
@@ -459,6 +496,7 @@ export default function App() {
                       بادل سلعتك بسلعة أخرى مباشرة مع أو بدون فارق سعر
                     </p>
                   </div>
+
                   <div className="flex items-center gap-4">
                     <button
                       type="button"
@@ -467,6 +505,7 @@ export default function App() {
                     >
                       أضف عرض مقايضة
                     </button>
+
                     <button
                       type="button"
                       onClick={() => handleTabSelect('barter')}
@@ -492,7 +531,6 @@ export default function App() {
                 </div>
               </section>
 
-              {/* 6. طلبات البحث */}
               <section aria-labelledby="requests-heading">
                 <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
                   <div>
@@ -503,6 +541,7 @@ export default function App() {
                       مشترون يبحثون عن منتجات محددة بميزانية جاهزة
                     </p>
                   </div>
+
                   <div className="flex items-center gap-4">
                     <button
                       type="button"
@@ -511,6 +550,7 @@ export default function App() {
                     >
                       أضف طلب بحث
                     </button>
+
                     <button
                       type="button"
                       onClick={() => handleTabSelect('requests')}
@@ -586,6 +626,7 @@ export default function App() {
                   اعرض ما تملكه وتبادل مباشرة مع بائعين في ولايتك
                 </p>
               </div>
+
               <button
                 type="button"
                 onClick={() => openAddWithType('barter')}
@@ -621,6 +662,7 @@ export default function App() {
                   لم تجد ما تبحث عنه؟ انشر طلبك وسيصل مباشرة لمن يمتلك المنتج.
                 </p>
               </div>
+
               <button
                 type="button"
                 onClick={() => openAddWithType('wanted')}
@@ -658,7 +700,6 @@ export default function App() {
         )}
       </main>
 
-      {/* Quiet Footer */}
       <footer className="mt-12 border-t border-[#E5E8EC] bg-white">
         <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-4 px-4 py-7 sm:flex-row sm:items-center md:px-6">
           <Logo />
@@ -706,6 +747,13 @@ export default function App() {
           defaultType={addModalDefaultType}
           onClose={() => setAddModalOpen(false)}
           onCreate={handleCreateListing}
+        />
+      )}
+
+      {authModalOpen && (
+        <AuthModal
+          isOpen={authModalOpen}
+          onClose={() => setAuthModalOpen(false)}
         />
       )}
 
