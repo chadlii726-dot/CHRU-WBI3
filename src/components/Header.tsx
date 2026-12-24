@@ -1,4 +1,5 @@
-import { Plus } from 'lucide-react';
+
+import { Plus, UserRound } from 'lucide-react';
 import { ActiveTab } from '../types/marketplace';
 import { Logo } from './Logo';
 
@@ -6,6 +7,7 @@ interface HeaderProps {
   activeTab: ActiveTab;
   onSelectTab: (tab: ActiveTab) => void;
   onOpenAdd: () => void;
+  onOpenAuth: () => void;
 }
 
 const NAV_ITEMS: { id: ActiveTab; label: string }[] = [
@@ -16,10 +18,15 @@ const NAV_ITEMS: { id: ActiveTab; label: string }[] = [
   { id: 'requests', label: 'الطلبات' },
 ];
 
-export function Header({ activeTab, onSelectTab, onOpenAdd }: HeaderProps) {
+export function Header({
+  activeTab,
+  onSelectTab,
+  onOpenAdd,
+  onOpenAuth,
+}: HeaderProps) {
   return (
     <header className="sticky top-0 z-40 h-[54px] md:h-[64px] bg-white/95 backdrop-blur-md border-b border-[#E5E8EC]">
-      <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-4 md:gap-8 px-4 md:px-6">
+      <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-3 md:gap-8 px-3 md:px-6">
         <button
           type="button"
           onClick={() => onSelectTab('home')}
@@ -55,14 +62,25 @@ export function Header({ activeTab, onSelectTab, onOpenAdd }: HeaderProps) {
           })}
         </nav>
 
-        <button
-          type="button"
-          onClick={onOpenAdd}
-          className="inline-flex h-[40px] md:h-[42px] items-center justify-center gap-2 rounded-lg bg-[#047857] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#065F46] active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <Plus className="w-4 h-4 shrink-0" strokeWidth={2.5} />
-          <span>أضف إعلان</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenAuth}
+            className="inline-flex h-[40px] md:h-[42px] items-center justify-center gap-1.5 rounded-lg border border-[#047857] px-2.5 md:px-4 text-xs md:text-sm font-semibold text-[#047857] transition-colors hover:bg-emerald-50 whitespace-nowrap cursor-pointer"
+          >
+            <UserRound className="w-4 h-4 shrink-0" />
+            <span>حسابي</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenAdd}
+            className="inline-flex h-[40px] md:h-[42px] items-center justify-center gap-1.5 rounded-lg bg-[#047857] px-2.5 md:px-4 text-xs md:text-sm font-semibold text-white transition-colors hover:bg-[#065F46] active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Plus className="w-4 h-4 shrink-0" strokeWidth={2.5} />
+            <span>أضف إعلان</span>
+          </button>
+        </div>
       </div>
     </header>
   );
