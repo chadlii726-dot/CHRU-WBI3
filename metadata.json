@@ -1,0 +1,6 @@
+{
+  "name": "CHRI W BI3",
+  "description": "منصة جزائرية حديثة للبيع والشراء والمقايضة وطلبات البحث عبر جميع الولايات والبلديات.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
