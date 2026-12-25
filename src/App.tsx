@@ -1,12 +1,16 @@
-
 import { useEffect, useMemo, useState } from 'react';
+import type { User as SupabaseUser } from '@supabase/supabase-js';
 import {
   ArrowLeft,
   CheckCircle2,
   MapPin,
   Plus,
+  UserRound,
+  LogOut,
+  Mail,
 } from 'lucide-react';
 
+import { supabase } from './lib/supabase';
 import { getWilayaByCode } from './data/algeriaLocations';
 import {
   INITIAL_LISTINGS,
@@ -85,15 +89,47 @@ export default function App() {
 
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [profilePageOpen, setProfilePageOpen] = useState(false);
+
+  const [currentUser, setCurrentUser] = useState<SupabaseUser | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
 
   const [addModalDefaultType, setAddModalDefaultType] = useState<ListingType>('sale');
   const [toast, setToast] = useState<string | null>(null);
+
+  // متابعة جلسة المستخدم واستعادتها عند فتح التطبيق
+  useEffect(() => {
+    let mounted = true;
+
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (!mounted) return;
+
+      if (error) {
+        console.error('Session error:', error);
+      }
+
+      setCurrentUser(data.session?.user ?? null);
+      setAuthLoading(false);
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setCurrentUser(session?.user ?? null);
+      setAuthLoading(false);
+    });
+
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEYS.userListings, JSON.stringify(userListings));
     } catch {
-      // Ignore storage quota errors gracefully
+      // Ignore storage errors
     }
   }, [userListings]);
 
@@ -101,7 +137,7 @@ export default function App() {
     try {
       localStorage.setItem(STORAGE_KEYS.favorites, JSON.stringify(favorites));
     } catch {
-      // Ignore storage quota errors gracefully
+      // Ignore storage errors
     }
   }, [favorites]);
 
@@ -109,7 +145,7 @@ export default function App() {
     try {
       localStorage.setItem(STORAGE_KEYS.proposals, JSON.stringify(barterProposals));
     } catch {
-      // Ignore storage quota errors gracefully
+      // Ignore storage errors
     }
   }, [barterProposals]);
 
@@ -118,7 +154,7 @@ export default function App() {
       localStorage.setItem(STORAGE_KEYS.wilaya, JSON.stringify(selectedWilaya));
       localStorage.setItem(STORAGE_KEYS.commune, JSON.stringify(selectedCommune));
     } catch {
-      // Ignore storage errors gracefully
+      // Ignore storage errors
     }
   }, [selectedWilaya, selectedCommune]);
 
@@ -289,13 +325,44 @@ export default function App() {
   };
 
   const openAddWithType = (type: ListingType = 'sale') => {
+    if (!currentUser) {
+      setAuthModalOpen(true);
+      showToast('يرجى تسجيل الدخول قبل إضافة إعلان');
+      return;
+    }
+
     setAddModalDefaultType(type);
     setAddModalOpen(true);
   };
 
   const handleTabSelect = (tab: ActiveTab) => {
     setActiveTab(tab);
+    setProfilePageOpen(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleOpenAccount = () => {
+    if (authLoading) return;
+
+    if (currentUser) {
+      setProfilePageOpen(true);
+      setAuthModalOpen(false);
+    } else {
+      setAuthModalOpen(true);
+    }
+  };
+
+  const handleSignOut = async () => {
+    const { error } = await supabase.auth.signOut();
+
+    if (error) {
+      showToast('تعذر تسجيل الخروج، حاول مرة أخرى');
+      return;
+    }
+
+    setProfilePageOpen(false);
+    setAuthModalOpen(false);
+    showToast('تم تسجيل الخروج بنجاح');
   };
 
   const storesToShow = filteredStores.length > 0
@@ -309,132 +376,145 @@ export default function App() {
         activeTab={activeTab}
         onSelectTab={handleTabSelect}
         onOpenAdd={() => openAddWithType('sale')}
-        onOpenAuth={() => setAuthModalOpen(true)}
+        onOpenAuth={handleOpenAccount}
       />
 
-      <main>
-        {activeTab === 'home' && (
-          <>
-            <SearchLocationHero
-              searchQuery={searchQuery}
-              selectedWilaya={selectedWilaya}
-              selectedCommune={selectedCommune}
-              totalResults={filteredListings.length}
-              onSearchChange={setSearchQuery}
-              onWilayaChange={handleWilayaChange}
-              onCommuneChange={setSelectedCommune}
-              onClearFilters={handleClearFilters}
-              onOpenAdd={() => openAddWithType('sale')}
-            />
+      {profilePageOpen && currentUser ? (
+        <main dir="rtl" className="mx-auto min-h-[70vh] max-w-4xl px-4 py-10">
+          <div className="mb-6">
+            <button
+              type="button"
+              onClick={() => setProfilePageOpen(false)}
+              className="mb-5 inline-flex items-center gap-2 font-semibold text-emerald-700"
+            >
+              <ArrowLeft className="h-5 w-5" />
+              العودة إلى المتجر
+            </button>
 
-            <div className="mx-auto max-w-7xl space-y-12 px-4 py-8 md:space-y-14 md:px-6 md:py-10">
-
-              <section aria-labelledby="nearby-heading">
-                <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-                  <div>
-                    <h2 id="nearby-heading" className="text-xl font-bold text-[#111827] md:text-2xl">
-                      المنتجات القريبة
-                    </h2>
-
-                    <p className="mt-1 flex items-center gap-1.5 text-sm text-[#525B68]">
-                      <MapPin className="w-4 h-4 text-[#047857] shrink-0" />
-                      <span>
-                        {activeWilayaName
-                          ? `مرتبة حسب قربها من ${selectedCommune ? `${selectedCommune}، ` : ''}${activeWilayaName}`
-                          : 'اختر ولايتك بالأعلى لترتيب الإعلانات الأقرب إليك'}
-                      </span>
-                    </p>
+            <div className="overflow-hidden rounded-3xl border border-gray-200 bg-white shadow-sm">
+              <div className="bg-gradient-to-br from-emerald-700 to-teal-600 px-6 py-10 text-white">
+                <div className="flex items-center gap-4">
+                  <div className="flex h-20 w-20 items-center justify-center rounded-full bg-white/20">
+                    <UserRound size={40} />
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleTabSelect('categories')}
-                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#047857] hover:text-[#065F46] cursor-pointer whitespace-nowrap"
-                  >
-                    <span>تصفح الكل</span>
-                    <ArrowLeft className="w-4 h-4" />
-                  </button>
+                  <div>
+                    <h1 className="text-2xl font-extrabold">حسابي</h1>
+                    <p className="mt-1 text-sm text-emerald-50">
+                      مرحباً بك في مجتمع شري وبيع
+                    </p>
+                  </div>
                 </div>
+              </div>
 
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 md:gap-5">
-                  {nearbyListings.map((item) => (
-                    <ListingCard
-                      key={item.id}
-                      listing={item}
-                      isFavorite={favorites.includes(item.id)}
-                      isNearbyMatch={Boolean(selectedWilaya && item.wilayaCode === selectedWilaya)}
-                      onToggleFavorite={handleToggleFavorite}
-                      onSelect={setSelectedListing}
-                    />
-                  ))}
-                </div>
-              </section>
-
-              {featuredListings.length > 0 && (
-                <section aria-labelledby="featured-heading">
-                  <div className="mb-5 flex items-end justify-between gap-3">
+              <div className="space-y-5 p-6">
+                <div className="rounded-2xl bg-gray-50 p-5">
+                  <div className="mb-4 flex items-center gap-3">
+                    <UserRound className="text-emerald-700" />
                     <div>
-                      <h2 id="featured-heading" className="text-xl font-bold text-[#111827] md:text-2xl">
-                        المنتجات المميزة
-                      </h2>
-                      <p className="mt-1 text-sm text-[#525B68]">
-                        مختارات موثقة بجودة عالية وصور واضحة
+                      <p className="text-sm text-gray-500">الاسم الكامل</p>
+                      <p className="font-bold text-gray-900">
+                        {currentUser.user_metadata?.full_name || 'لم يتم تحديد الاسم'}
                       </p>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 md:gap-6">
-                    {featuredListings.map((item) => (
-                      <ListingCard
-                        key={item.id}
-                        listing={item}
-                        isFavorite={favorites.includes(item.id)}
-                        onToggleFavorite={handleToggleFavorite}
-                        onSelect={setSelectedListing}
-                      />
-                    ))}
+                  <div className="flex items-center gap-3">
+                    <Mail className="text-emerald-700" />
+                    <div>
+                      <p className="text-sm text-gray-500">البريد الإلكتروني</p>
+                      <p className="font-bold text-gray-900" dir="ltr">
+                        {currentUser.email || ''}
+                      </p>
+                    </div>
                   </div>
-                </section>
-              )}
-
-              <section aria-labelledby="latest-heading">
-                <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-                  <div>
-                    <h2 id="latest-heading" className="text-xl font-bold text-[#111827] md:text-2xl">
-                      أحدث الإعلانات
-                    </h2>
-                    <p className="mt-1 text-sm text-[#525B68]">
-                      آخر السلع المعروضة للبيع ضمن نطاق البحث المختار
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => openAddWithType('sale')}
-                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#047857] hover:text-[#065F46] cursor-pointer whitespace-nowrap"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>انشر إعلانك</span>
-                  </button>
                 </div>
 
-                {latestSaleListings.length === 0 ? (
-                  <div className="rounded-xl border border-[#E5E8EC] bg-white px-6 py-12 text-center">
-                    <p className="text-sm font-semibold text-[#111827]">
-                      لا توجد إعلانات بيع مطابقة لبحثك في هذه المنطقة.
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="rounded-2xl border border-gray-200 p-5">
+                    <p className="text-sm text-gray-500">إعلاناتي المحفوظة على هذا الجهاز</p>
+                    <p className="mt-2 text-2xl font-extrabold text-emerald-700">
+                      {userListings.length}
                     </p>
+                  </div>
+
+                  <div className="rounded-2xl border border-gray-200 p-5">
+                    <p className="text-sm text-gray-500">المفضلة على هذا الجهاز</p>
+                    <p className="mt-2 text-2xl font-extrabold text-emerald-700">
+                      {favorites.length}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfilePageOpen(false);
+                    setActiveTab('saved');
+                  }}
+                  className="w-full rounded-xl border border-emerald-200 py-3 font-bold text-emerald-700 hover:bg-emerald-50"
+                >
+                  عرض إعلاناتي والمحفوظات
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-red-50 py-3 font-bold text-red-600 hover:bg-red-100"
+                >
+                  <LogOut size={19} />
+                  تسجيل الخروج
+                </button>
+              </div>
+            </div>
+          </div>
+        </main>
+      ) : (
+        <main>
+          {activeTab === 'home' && (
+            <>
+              <SearchLocationHero
+                searchQuery={searchQuery}
+                selectedWilaya={selectedWilaya}
+                selectedCommune={selectedCommune}
+                totalResults={filteredListings.length}
+                onSearchChange={setSearchQuery}
+                onWilayaChange={handleWilayaChange}
+                onCommuneChange={setSelectedCommune}
+                onClearFilters={handleClearFilters}
+                onOpenAdd={() => openAddWithType('sale')}
+              />
+
+              <div className="mx-auto max-w-7xl space-y-12 px-4 py-8 md:space-y-14 md:px-6 md:py-10">
+
+                <section aria-labelledby="nearby-heading">
+                  <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+                    <div>
+                      <h2 id="nearby-heading" className="text-xl font-bold text-[#111827] md:text-2xl">
+                        المنتجات القريبة
+                      </h2>
+                      <p className="mt-1 flex items-center gap-1.5 text-sm text-[#525B68]">
+                        <MapPin className="w-4 h-4 text-[#047857] shrink-0" />
+                        <span>
+                          {activeWilayaName
+                            ? `مرتبة حسب قربها من ${selectedCommune ? `${selectedCommune}، ` : ''}${activeWilayaName}`
+                            : 'اختر ولايتك بالأعلى لترتيب الإعلانات الأقرب إليك'}
+                        </span>
+                      </p>
+                    </div>
 
                     <button
                       type="button"
-                      onClick={handleClearFilters}
-                      className="mt-3 text-sm font-semibold text-[#047857] hover:underline cursor-pointer"
+                      onClick={() => handleTabSelect('categories')}
+                      className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#047857] hover:text-[#065F46] cursor-pointer whitespace-nowrap"
                     >
-                      عرض كل الولايات
+                      <span>تصفح الكل</span>
+                      <ArrowLeft className="w-4 h-4" />
                     </button>
                   </div>
-                ) : (
+
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 md:gap-5">
-                    {latestSaleListings.map((item) => (
+                    {nearbyListings.map((item) => (
                       <ListingCard
                         key={item.id}
                         listing={item}
@@ -445,269 +525,343 @@ export default function App() {
                       />
                     ))}
                   </div>
+                </section>
+
+                {featuredListings.length > 0 && (
+                  <section aria-labelledby="featured-heading">
+                    <div className="mb-5 flex items-end justify-between gap-3">
+                      <div>
+                        <h2 id="featured-heading" className="text-xl font-bold text-[#111827] md:text-2xl">
+                          المنتجات المميزة
+                        </h2>
+                        <p className="mt-1 text-sm text-[#525B68]">
+                          مختارات موثقة بجودة عالية وصور واضحة
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 md:gap-6">
+                      {featuredListings.map((item) => (
+                        <ListingCard
+                          key={item.id}
+                          listing={item}
+                          isFavorite={favorites.includes(item.id)}
+                          onToggleFavorite={handleToggleFavorite}
+                          onSelect={setSelectedListing}
+                        />
+                      ))}
+                    </div>
+                  </section>
                 )}
-              </section>
 
-              <section aria-labelledby="stores-heading">
-                <div className="mb-5 flex items-end justify-between gap-3">
-                  <div>
-                    <h2 id="stores-heading" className="text-xl font-bold text-[#111827] md:text-2xl">
-                      المتاجر والشركات
-                    </h2>
+                <section aria-labelledby="latest-heading">
+                  <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+                    <div>
+                      <h2 id="latest-heading" className="text-xl font-bold text-[#111827] md:text-2xl">
+                        أحدث الإعلانات
+                      </h2>
+                      <p className="mt-1 text-sm text-[#525B68]">
+                        آخر السلع المعروضة للبيع ضمن نطاق البحث المختار
+                      </p>
+                    </div>
 
-                    <p className="mt-1 text-sm text-[#525B68]">
-                      {filteredStores.length > 0 && selectedWilaya
-                        ? `متاجر وشركات نشطة في ${activeWilayaName}`
-                        : 'محلات ومعارض محلية موثوقة في مختلف الولايات'}
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => handleTabSelect('stores')}
-                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#047857] hover:text-[#065F46] cursor-pointer whitespace-nowrap"
-                  >
-                    <span>كل المتاجر</span>
-                    <ArrowLeft className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 md:gap-5">
-                  {storesToShow.slice(0, 6).map((store) => (
-                    <StoreCard
-                      key={store.id}
-                      store={store}
-                      listingCount={
-                        allListings.filter((l) => l.storeId === store.id).length
-                      }
-                      onSelect={setSelectedStore}
-                    />
-                  ))}
-                </div>
-              </section>
-
-              <section aria-labelledby="barter-heading">
-                <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-                  <div>
-                    <h2 id="barter-heading" className="text-xl font-bold text-[#111827] md:text-2xl">
-                      قسم المقايضة
-                    </h2>
-                    <p className="mt-1 text-sm text-[#525B68]">
-                      بادل سلعتك بسلعة أخرى مباشرة مع أو بدون فارق سعر
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-4">
                     <button
                       type="button"
-                      onClick={() => openAddWithType('barter')}
-                      className="text-sm font-semibold text-[#B45309] hover:text-[#92400E] cursor-pointer whitespace-nowrap"
+                      onClick={() => openAddWithType('sale')}
+                      className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#047857] hover:text-[#065F46] cursor-pointer whitespace-nowrap"
                     >
-                      أضف عرض مقايضة
+                      <Plus className="w-4 h-4" />
+                      <span>انشر إعلانك</span>
                     </button>
+                  </div>
+
+                  {latestSaleListings.length === 0 ? (
+                    <div className="rounded-xl border border-[#E5E8EC] bg-white px-6 py-12 text-center">
+                      <p className="text-sm font-semibold text-[#111827]">
+                        لا توجد إعلانات بيع مطابقة لبحثك في هذه المنطقة.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={handleClearFilters}
+                        className="mt-3 text-sm font-semibold text-[#047857] hover:underline cursor-pointer"
+                      >
+                        عرض كل الولايات
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 md:gap-5">
+                      {latestSaleListings.map((item) => (
+                        <ListingCard
+                          key={item.id}
+                          listing={item}
+                          isFavorite={favorites.includes(item.id)}
+                          isNearbyMatch={Boolean(selectedWilaya && item.wilayaCode === selectedWilaya)}
+                          onToggleFavorite={handleToggleFavorite}
+                          onSelect={setSelectedListing}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                <section aria-labelledby="stores-heading">
+                  <div className="mb-5 flex items-end justify-between gap-3">
+                    <div>
+                      <h2 id="stores-heading" className="text-xl font-bold text-[#111827] md:text-2xl">
+                        المتاجر والشركات
+                      </h2>
+                      <p className="mt-1 text-sm text-[#525B68]">
+                        {filteredStores.length > 0 && selectedWilaya
+                          ? `متاجر وشركات نشطة في ${activeWilayaName}`
+                          : 'محلات ومعارض محلية موثوقة في مختلف الولايات'}
+                      </p>
+                    </div>
 
                     <button
                       type="button"
-                      onClick={() => handleTabSelect('barter')}
-                      className="inline-flex items-center gap-1 text-sm font-semibold text-[#047857] hover:text-[#065F46] cursor-pointer whitespace-nowrap"
+                      onClick={() => handleTabSelect('stores')}
+                      className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#047857] hover:text-[#065F46] cursor-pointer whitespace-nowrap"
                     >
-                      <span>عرض الكل</span>
+                      <span>كل المتاجر</span>
                       <ArrowLeft className="w-4 h-4" />
                     </button>
                   </div>
+
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 md:gap-5">
+                    {storesToShow.slice(0, 6).map((store) => (
+                      <StoreCard
+                        key={store.id}
+                        store={store}
+                        listingCount={allListings.filter((l) => l.storeId === store.id).length}
+                        onSelect={setSelectedStore}
+                      />
+                    ))}
+                  </div>
+                </section>
+
+                <section aria-labelledby="barter-heading">
+                  <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+                    <div>
+                      <h2 id="barter-heading" className="text-xl font-bold text-[#111827] md:text-2xl">
+                        قسم المقايضة
+                      </h2>
+                      <p className="mt-1 text-sm text-[#525B68]">
+                        بادل سلعتك بسلعة أخرى مباشرة مع أو بدون فارق سعر
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-4">
+                      <button
+                        type="button"
+                        onClick={() => openAddWithType('barter')}
+                        className="text-sm font-semibold text-[#B45309] hover:text-[#92400E] cursor-pointer whitespace-nowrap"
+                      >
+                        أضف عرض مقايضة
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleTabSelect('barter')}
+                        className="inline-flex items-center gap-1 text-sm font-semibold text-[#047857] hover:text-[#065F46] cursor-pointer whitespace-nowrap"
+                      >
+                        <span>عرض الكل</span>
+                        <ArrowLeft className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:gap-5">
+                    {(barterListings.length > 0
+                      ? barterListings
+                      : allListings.filter((i) => i.type === 'barter')
+                    ).map((item) => (
+                      <BarterSectionCard
+                        key={item.id}
+                        listing={item}
+                        onSelect={setSelectedListing}
+                      />
+                    ))}
+                  </div>
+                </section>
+
+                <section aria-labelledby="requests-heading">
+                  <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+                    <div>
+                      <h2 id="requests-heading" className="text-xl font-bold text-[#111827] md:text-2xl">
+                        طلبات البحث
+                      </h2>
+                      <p className="mt-1 text-sm text-[#525B68]">
+                        مشترون يبحثون عن منتجات محددة بميزانية جاهزة
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-4">
+                      <button
+                        type="button"
+                        onClick={() => openAddWithType('wanted')}
+                        className="text-sm font-semibold text-[#111827] hover:text-[#047857] cursor-pointer whitespace-nowrap"
+                      >
+                        أضف طلب بحث
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleTabSelect('requests')}
+                        className="inline-flex items-center gap-1 text-sm font-semibold text-[#047857] hover:text-[#065F46] cursor-pointer whitespace-nowrap"
+                      >
+                        <span>عرض الكل</span>
+                        <ArrowLeft className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 md:gap-5">
+                    {(wantedListings.length > 0
+                      ? wantedListings
+                      : allListings.filter((i) => i.type === 'wanted')
+                    ).map((item) => (
+                      <RequestCard
+                        key={item.id}
+                        listing={item}
+                        onSelect={setSelectedListing}
+                      />
+                    ))}
+                  </div>
+                </section>
+              </div>
+            </>
+          )}
+
+          {activeTab === 'categories' && (
+            <CategoriesView
+              listings={allListings}
+              favorites={favorites}
+              selectedCategory={selectedCategory}
+              selectedWilaya={selectedWilaya}
+              onSelectCategory={setSelectedCategory}
+              onToggleFavorite={handleToggleFavorite}
+              onSelectListing={setSelectedListing}
+            />
+          )}
+
+          {activeTab === 'stores' && (
+            <div className="mx-auto max-w-7xl px-4 py-8 md:px-6 md:py-10 space-y-6">
+              <div>
+                <h1 className="text-2xl font-bold text-[#111827] md:text-3xl">
+                  المتاجر والشركات
+                </h1>
+                <p className="mt-1.5 text-sm text-[#525B68]">
+                  دليل المتاجر والمعارض النشطة على CHRI W BI3 عبر الولايات الجزائرية
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 md:gap-5">
+                {INITIAL_STORES.map((store) => (
+                  <StoreCard
+                    key={store.id}
+                    store={store}
+                    listingCount={allListings.filter((l) => l.storeId === store.id).length}
+                    onSelect={setSelectedStore}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'barter' && (
+            <div className="mx-auto max-w-7xl px-4 py-8 md:px-6 md:py-10 space-y-6">
+              <div className="flex flex-wrap items-end justify-between gap-4">
+                <div>
+                  <h1 className="text-2xl font-bold text-[#111827] md:text-3xl">
+                    قسم المقايضة
+                  </h1>
+                  <p className="mt-1.5 text-sm text-[#525B68]">
+                    اعرض ما تملكه وتبادل مباشرة مع بائعين في ولايتك
+                  </p>
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:gap-5">
-                  {(barterListings.length > 0
-                    ? barterListings
-                    : allListings.filter((i) => i.type === 'barter')
-                  ).map((item) => (
+                <button
+                  type="button"
+                  onClick={() => openAddWithType('barter')}
+                  className="inline-flex h-[42px] items-center gap-2 rounded-lg bg-[#047857] px-4 text-sm font-semibold text-white hover:bg-[#065F46] cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>أضف عرض مقايضة</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:gap-5">
+                {allListings
+                  .filter((item) => item.type === 'barter')
+                  .map((item) => (
                     <BarterSectionCard
                       key={item.id}
                       listing={item}
                       onSelect={setSelectedListing}
                     />
                   ))}
-                </div>
-              </section>
+              </div>
+            </div>
+          )}
 
-              <section aria-labelledby="requests-heading">
-                <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-                  <div>
-                    <h2 id="requests-heading" className="text-xl font-bold text-[#111827] md:text-2xl">
-                      طلبات البحث
-                    </h2>
-                    <p className="mt-1 text-sm text-[#525B68]">
-                      مشترون يبحثون عن منتجات محددة بميزانية جاهزة
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-4">
-                    <button
-                      type="button"
-                      onClick={() => openAddWithType('wanted')}
-                      className="text-sm font-semibold text-[#111827] hover:text-[#047857] cursor-pointer whitespace-nowrap"
-                    >
-                      أضف طلب بحث
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleTabSelect('requests')}
-                      className="inline-flex items-center gap-1 text-sm font-semibold text-[#047857] hover:text-[#065F46] cursor-pointer whitespace-nowrap"
-                    >
-                      <span>عرض الكل</span>
-                      <ArrowLeft className="w-4 h-4" />
-                    </button>
-                  </div>
+          {activeTab === 'requests' && (
+            <div className="mx-auto max-w-7xl px-4 py-8 md:px-6 md:py-10 space-y-6">
+              <div className="flex flex-wrap items-end justify-between gap-4">
+                <div>
+                  <h1 className="text-2xl font-bold text-[#111827] md:text-3xl">
+                    طلبات البحث
+                  </h1>
+                  <p className="mt-1.5 text-sm text-[#525B68]">
+                    لم تجد ما تبحث عنه؟ انشر طلبك وسيصل مباشرة لمن يمتلك المنتج.
+                  </p>
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 md:gap-5">
-                  {(wantedListings.length > 0
-                    ? wantedListings
-                    : allListings.filter((i) => i.type === 'wanted')
-                  ).map((item) => (
+                <button
+                  type="button"
+                  onClick={() => openAddWithType('wanted')}
+                  className="inline-flex h-[42px] items-center gap-2 rounded-lg bg-[#047857] px-4 text-sm font-semibold text-white hover:bg-[#065F46] cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>أضف طلب بحث</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 md:gap-5">
+                {allListings
+                  .filter((item) => item.type === 'wanted')
+                  .map((item) => (
                     <RequestCard
                       key={item.id}
                       listing={item}
                       onSelect={setSelectedListing}
                     />
                   ))}
-                </div>
-              </section>
-            </div>
-          </>
-        )}
-
-        {activeTab === 'categories' && (
-          <CategoriesView
-            listings={allListings}
-            favorites={favorites}
-            selectedCategory={selectedCategory}
-            selectedWilaya={selectedWilaya}
-            onSelectCategory={setSelectedCategory}
-            onToggleFavorite={handleToggleFavorite}
-            onSelectListing={setSelectedListing}
-          />
-        )}
-
-        {activeTab === 'stores' && (
-          <div className="mx-auto max-w-7xl px-4 py-8 md:px-6 md:py-10 space-y-6">
-            <div>
-              <h1 className="text-2xl font-bold text-[#111827] md:text-3xl">
-                المتاجر والشركات
-              </h1>
-              <p className="mt-1.5 text-sm text-[#525B68]">
-                دليل المتاجر والمعارض النشطة على CHRI W BI3 عبر الولايات الجزائرية
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 md:gap-5">
-              {INITIAL_STORES.map((store) => (
-                <StoreCard
-                  key={store.id}
-                  store={store}
-                  listingCount={allListings.filter((l) => l.storeId === store.id).length}
-                  onSelect={setSelectedStore}
-                />
-              ))}
-            </div>
-          </div>
-        )}
-
-        {activeTab === 'barter' && (
-          <div className="mx-auto max-w-7xl px-4 py-8 md:px-6 md:py-10 space-y-6">
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <div>
-                <h1 className="text-2xl font-bold text-[#111827] md:text-3xl">
-                  قسم المقايضة
-                </h1>
-                <p className="mt-1.5 text-sm text-[#525B68]">
-                  اعرض ما تملكه وتبادل مباشرة مع بائعين في ولايتك
-                </p>
               </div>
-
-              <button
-                type="button"
-                onClick={() => openAddWithType('barter')}
-                className="inline-flex h-[42px] items-center gap-2 rounded-lg bg-[#047857] px-4 text-sm font-semibold text-white hover:bg-[#065F46] cursor-pointer whitespace-nowrap"
-              >
-                <Plus className="w-4 h-4" />
-                <span>أضف عرض مقايضة</span>
-              </button>
             </div>
+          )}
 
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:gap-5">
-              {allListings
-                .filter((item) => item.type === 'barter')
-                .map((item) => (
-                  <BarterSectionCard
-                    key={item.id}
-                    listing={item}
-                    onSelect={setSelectedListing}
-                  />
-                ))}
-            </div>
+          {activeTab === 'saved' && (
+            <SavedView
+              listings={allListings}
+              favorites={favorites}
+              barterProposals={barterProposals}
+              onToggleFavorite={handleToggleFavorite}
+              onSelectListing={setSelectedListing}
+              onDeleteListing={handleDeleteListing}
+              onOpenAdd={() => openAddWithType('sale')}
+            />
+          )}
+        </main>
+      )}
+
+      {!profilePageOpen && (
+        <footer className="mt-12 border-t border-[#E5E8EC] bg-white">
+          <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-4 px-4 py-7 sm:flex-row sm:items-center md:px-6">
+            <Logo />
+            <p className="text-xs text-[#525B68]">
+              منصة جزائرية للبيع والشراء والمقايضة وطلبات البحث · © 2026 CHRI W BI3
+            </p>
           </div>
-        )}
-
-        {activeTab === 'requests' && (
-          <div className="mx-auto max-w-7xl px-4 py-8 md:px-6 md:py-10 space-y-6">
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <div>
-                <h1 className="text-2xl font-bold text-[#111827] md:text-3xl">
-                  طلبات البحث
-                </h1>
-                <p className="mt-1.5 text-sm text-[#525B68]">
-                  لم تجد ما تبحث عنه؟ انشر طلبك وسيصل مباشرة لمن يمتلك المنتج.
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => openAddWithType('wanted')}
-                className="inline-flex h-[42px] items-center gap-2 rounded-lg bg-[#047857] px-4 text-sm font-semibold text-white hover:bg-[#065F46] cursor-pointer whitespace-nowrap"
-              >
-                <Plus className="w-4 h-4" />
-                <span>أضف طلب بحث</span>
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 md:gap-5">
-              {allListings
-                .filter((item) => item.type === 'wanted')
-                .map((item) => (
-                  <RequestCard
-                    key={item.id}
-                    listing={item}
-                    onSelect={setSelectedListing}
-                  />
-                ))}
-            </div>
-          </div>
-        )}
-
-        {activeTab === 'saved' && (
-          <SavedView
-            listings={allListings}
-            favorites={favorites}
-            barterProposals={barterProposals}
-            onToggleFavorite={handleToggleFavorite}
-            onSelectListing={setSelectedListing}
-            onDeleteListing={handleDeleteListing}
-            onOpenAdd={() => openAddWithType('sale')}
-          />
-        )}
-      </main>
-
-      <footer className="mt-12 border-t border-[#E5E8EC] bg-white">
-        <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-4 px-4 py-7 sm:flex-row sm:items-center md:px-6">
-          <Logo />
-          <p className="text-xs text-[#525B68]">
-            منصة جزائرية للبيع والشراء والمقايضة وطلبات البحث · © 2026 CHRI W BI3
-          </p>
-        </div>
-      </footer>
+        </footer>
+      )}
 
       <BottomNav
         activeTab={activeTab}
@@ -754,6 +908,10 @@ export default function App() {
         <AuthModal
           isOpen={authModalOpen}
           onClose={() => setAuthModalOpen(false)}
+          onLogin={() => {
+            setAuthModalOpen(false);
+            setProfilePageOpen(true);
+          }}
         />
       )}
 
